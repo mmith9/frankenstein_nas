@@ -20,7 +20,7 @@ class StorageCLI:
         try:
             self.ser = serial.Serial(port, baud, timeout=5)
             time.sleep(1.5) # Allow ESP32 bootloader to skip serial hook reset
-
+            
         except Exception as e:
             print(f"❌ Error connecting to ESP32 on {port}: {e}")
             sys.exit(1)
@@ -74,8 +74,9 @@ class StorageCLI:
         print(f"{state} PCIE 3.3V rail:      {data['v_hba_3_3v']:5.2f} V | {data['c_hba_3_3v']:5.3f} A | {p_33:.2f} W")
         print("-"*55)
 
+
         # Drive Array Calculations
-        state = "on " if pins["hdd_1"] == 1 else "off"
+        state = "on " if pins["hdd_1"] == 1 else "off"        
         c_b1 = data['c_hdd_b1_12v']
         v_b1_12 = data['v_hdd_b1_12v']
         v_b1_5  = data['v_hdd_b1_5v']
@@ -111,7 +112,7 @@ class StorageCLI:
         print(f" 🔌 Total Array Estimated Draw: {p_19 + p_33 + p_b1 + p_b2 + p_b3 + p_b4 + p_psu:.2f} Watts\n")
 
     def power_on_sequence(self, pins):
-        """Automates safe cold-boot tracking: ATX -> HBA Switch and PCIe Rescan -> HDD Spin-ups."""
+        """Automates safe cold-boot tracking: ATX -> HBA Switch and PCIe Rescan -> HDD Spin-ups."""      
 
         if pins["pcie_pw"] == 1:
             print("[1/3] HBA is already on")
@@ -156,7 +157,7 @@ class StorageCLI:
             print("[3.2/3] HDD bundle 2 is already off")
         else:
             print("[3.2/3] ", end="")
-            self.switch_hdd(0, 2)
+            self.switch_hdd(0, 2)   
             time.sleep(0.5)
 
         if pins["pcie_pw"] == 0:
@@ -164,7 +165,7 @@ class StorageCLI:
         else:
             print("[2/3] ", end ="")
             self.switch_hba(0)
-
+                    
         if pins["atx_psu"] == 0:
             print("[3/3] ATX psu is already off")
         else:
@@ -186,7 +187,7 @@ class StorageCLI:
                 print("HBA already at this state")
                 return
 
-        if state == 0 and (target == "psu" or target == "hba"):
+        if state == 0 and (target == "psu"):# or target == "hba"):
             for i in range(4):
                 if pins["hdd_" +str(i+1)] == 1:
                     print(f"Hdd bundle {i} is on, can't switch off {target}")
@@ -202,9 +203,9 @@ class StorageCLI:
                 print("Cant turn on hdd without PSU")
                 return
 
-            if pins["pcie_pw"] == 0:
-                print("Cant turn on hdd without HBA")
-                return
+#            if pins["pcie_pw"] == 0:
+#                print("Cant turn on hdd without HBA")
+#                return
 
         if target == "hba":
             self.switch_hba(state)
@@ -241,10 +242,8 @@ class StorageCLI:
     def switch_hba(self, state) -> bool:
         if state == 0:
             print("Unbinding driver from hba in Linux Kernel space...", flush=True)
-#            os.system(f"echo '{HBA_PCI_ADDR}' > /sys/bus/pci/drivers/{HBA_DRIVER}/unbind 2>/dev/null")
             os.system(f"echo '{HBA_PCI_ADDR}' > /sys/bus/pci/drivers/{HBA_DRIVER}/unbind")
             print("Removing hba device", flush=True)
-#            os.system(f"echo 1 > /sys/bus/pci/devices/{HBA_PCI_ADDR.replace(':', '\\:')}/remove 2>/dev/null")
             os.system(f"echo 1 > /sys/bus/pci/devices/{HBA_PCI_ADDR.replace(':', '\\:')}/remove")
             time.sleep(1.0)
             print("Powering down HBA", flush=True)
@@ -256,14 +255,12 @@ class StorageCLI:
                 print(f"❌ Aborting sequence: {res['msg']}")
                 return False
             print("Disabling D3 cold states...", flush=True)
-#            os.system(f"echo 0 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed 2>/dev/null")
-            os.system(f"echo 0 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed")
+            os.system(f"echo 0 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed")            
             print("Triggering Kernel PCI Bus Rescan to discover LSI 2308...", flush=True)
-            time.sleep(2.0) # hba startup
+            time.sleep(1.0) # hba startup
             os.system("echo 1 > /sys/bus/pci/rescan")
-            time.sleep(2.0) # Buffer window for mpt3sas kernel initialization modules to mount
+            time.sleep(3.0) # Buffer window for mpt3sas kernel initialization modules to mount
             print("Enabling D3 cold states...", flush=True)
-#            os.system(f"echo 1 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed 2>/dev/null")
             os.system(f"echo 1 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed")
 
         print(f"Response: Status={status} Data={res}")
