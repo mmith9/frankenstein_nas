@@ -2,6 +2,10 @@ import sys
 from machine import I2C, Pin
 import time
 
+SAMPLING_TIME = 20000
+SAMPLING_DELAY1 = 25
+SAMPLING_DELAY2 = 50
+
 class INA3221_Node:
     def __init__(self, i2c, address=0x40, shunt_resistor=0.01):
         self.i2c = i2c
@@ -177,7 +181,7 @@ def transition_hdd(idx:int, state:int):
         return
 
     start_ms = time.ticks_ms()
-    end_time = time.ticks_add(start_ms, 5000)
+    end_time = time.ticks_add(start_ms,SAMPLING_TIME)
     peak_12v_current = 0.0
     samples = []
 
@@ -193,7 +197,7 @@ def transition_hdd(idx:int, state:int):
             if c12 > peak_12v_current: peak_12v_current = c12
             if c5 > peak_5v_current: peak_5v_current = c5
             samples.append([now, c12, c5])
-            time.sleep_ms(25)
+            time.sleep_ms(SAMPLING_DELAY2)
         ina.set_mode_normal()
         send_response("TRANSITION_LOG", {
             "bundle": idx,
@@ -221,13 +225,14 @@ def transition_hdd(idx:int, state:int):
             c = round(ina.get_current_a(ch), 3)
             if c > peak_12v_current: peak_12v_current = c
             samples.append([now, c])
-            time.sleep_ms(25)
+            time.sleep_ms(SAMPLING_DELAY1)
         ina.set_mode_normal()
         send_response("TRANSITION_LOG", {
             "bundle": idx,
             "peak_current_12": peak_12v_current,
             "samples": samples
         })
+
 
 
 # --- MAIN RUNTIME SERIAL LOOP ---
@@ -260,4 +265,6 @@ while True:
             send_response("ERROR", {"msg": txt})
     except Exception as e:
         send_response("ERROR", {"msg": str(e)})
+
+
 

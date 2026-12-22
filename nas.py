@@ -5,34 +5,39 @@ import argparse
 import ast
 import os
 import serial
+import urllib.request
+import json
 
 # --- CONFIGURATION ---
-SERIAL_PORT = '/dev/ttyUSB0'  # Adjust to /dev/ttyACM0 if necessary
-BAUDRATE = 115200
+TIMEOUT = 60
+
 HBA_PCI_ADDR = "0000:01:00.0"  # Run 'lspci' to confirm your LSI 2308 address
 BRIDGE_PCI_ADDR = "0000:00:13.0"  # Your upstream Intel Root Port
-#HBA_DRIVER = "mvsas"
 HBA_DRIVER = "mpt3sas"
 
+CONTROL_URL = "http://127.0.0.1:9801"
 
 class StorageCLI:
-    def __init__(self, port=SERIAL_PORT, baud=BAUDRATE):
-        try:
-            self.ser = serial.Serial(port, baud, timeout=5)
-            time.sleep(1.5) # Allow ESP32 bootloader to skip serial hook reset
-            
-        except Exception as e:
-            print(f"❌ Error connecting to ESP32 on {port}: {e}")
-            sys.exit(1)
+    def __init__(self, url=CONTROL_URL):
+        self.url = url
 
     def send(self, cmd_str):
-        """Sends a structured instruction to the ESP32 and extracts the JSON data dictionary."""
-        self.ser.write(f"{cmd_str}\n".encode('utf-8'))
-        while True:
-            line = self.ser.readline().decode('utf-8').strip()
-            if line.startswith("__RESP__"):
-                _, status, data_str = line.split(":", 2)
-                return status, ast.literal_eval(data_str)
+        """Sends a structured instruction to franken_daemon over localhost HTTP."""
+        payload = json.dumps({"cmd": cmd_str}).encode("utf-8")
+        req = urllib.request.Request(
+            self.url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                return body["status"], body["data"]
+        except Exception as e:
+            print(f"❌ Error communicating with franken_daemon ({self.url}): {e}")
+            sys.exit(1)
+
 
     def status_pins(self):
         """Fetches pin statuses"""
@@ -76,7 +81,7 @@ class StorageCLI:
 
 
         # Drive Array Calculations
-        state = "on " if pins["hdd_1"] == 1 else "off"        
+        state = "on " if pins["hdd_1"] == 1 else "off"
         c_b1 = data['c_hdd_b1_12v']
         v_b1_12 = data['v_hdd_b1_12v']
         v_b1_5  = data['v_hdd_b1_5v']
@@ -112,7 +117,7 @@ class StorageCLI:
         print(f" 🔌 Total Array Estimated Draw: {p_19 + p_33 + p_b1 + p_b2 + p_b3 + p_b4 + p_psu:.2f} Watts\n")
 
     def power_on_sequence(self, pins):
-        """Automates safe cold-boot tracking: ATX -> HBA Switch and PCIe Rescan -> HDD Spin-ups."""      
+        """Automates safe cold-boot tracking: ATX -> HBA Switch and PCIe Rescan -> HDD Spin-ups."""
 
         if pins["pcie_pw"] == 1:
             print("[1/3] HBA is already on")
@@ -157,7 +162,7 @@ class StorageCLI:
             print("[3.2/3] HDD bundle 2 is already off")
         else:
             print("[3.2/3] ", end="")
-            self.switch_hdd(0, 2)   
+            self.switch_hdd(0, 2)
             time.sleep(0.5)
 
         if pins["pcie_pw"] == 0:
@@ -165,7 +170,7 @@ class StorageCLI:
         else:
             print("[2/3] ", end ="")
             self.switch_hba(0)
-                    
+
         if pins["atx_psu"] == 0:
             print("[3/3] ATX psu is already off")
         else:
@@ -255,7 +260,7 @@ class StorageCLI:
                 print(f"❌ Aborting sequence: {res['msg']}")
                 return False
             print("Disabling D3 cold states...", flush=True)
-            os.system(f"echo 0 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed")            
+            os.system(f"echo 0 > /sys/bus/pci/devices/{BRIDGE_PCI_ADDR.replace(':', '\\:')}/d3cold_allowed")
             print("Triggering Kernel PCI Bus Rescan to discover LSI 2308...", flush=True)
             time.sleep(1.0) # hba startup
             os.system("echo 1 > /sys/bus/pci/rescan")

@@ -9,8 +9,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import serial
 from prometheus_client import Gauge, start_http_server
+import shutil
 
 # --- CONFIGURATION ---
+TIMEOUT = 60
 SERIAL_PORT = '/dev/ttyUSB0'
 BAUDRATE = 115200
 METRICS_PORT = 9800
@@ -55,7 +57,7 @@ SPINUP_PEAK_AMPS = Gauge(
 class ESP32Bridge:
     def __init__(self, port=SERIAL_PORT, baud=BAUDRATE):
         self.lock = threading.Lock()
-        self.ser = serial.Serial(port, baud, timeout=10)
+        self.ser = serial.Serial(port, baud, timeout=TIMEOUT)
         time.sleep(1.5)  # Initial boot settle only ONCE at daemon startup
         self.ser.reset_input_buffer()
 
@@ -83,6 +85,7 @@ def backfill_spinup_to_prometheus(target: str, start_epoch_sec: float, samples: 
         "# TYPE franken_spinup_waveform_amps gauge",
     ]
 
+#    print(samples)
     for row in samples:
         offset_ms = row[0]
         ts_sec = start_epoch_sec + (offset_ms / 1000.0)
@@ -97,6 +100,8 @@ def backfill_spinup_to_prometheus(target: str, start_epoch_sec: float, samples: 
 
     lines.append("# EOF\n")
     om_payload = "\n".join(lines)
+
+#    print(om_payload)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         om_path = os.path.join(tmpdir, "spinup.om")
@@ -114,7 +119,12 @@ def backfill_spinup_to_prometheus(target: str, start_epoch_sec: float, samples: 
             src = os.path.join(tmpdir, entry)
             if os.path.isdir(src):
                 subprocess.run(["chown", "-R", f"{PROM_USER}:{PROM_USER}", src], check=True)
-                os.rename(src, os.path.join(PROM_DATA_DIR, entry))
+                tgt = os.path.join(PROM_DATA_DIR, entry)
+#                print("Moving spinup data")
+#                print(src)
+#                print(tgt)
+                shutil.move(src, tgt)
+                subprocess.run(["chown", "-R", f"{PROM_USER}:{PROM_USER}", tgt], check=True)
 
 
 def update_telemetry(bridge: ESP32Bridge):
@@ -194,6 +204,7 @@ def make_control_handler(bridge: ESP32Bridge):
                         SPINUP_PEAK_AMPS.labels(target=target, rail="hba_3_3v").set(data["peak_current_33"])
 
                     samples = data.pop("samples", None)
+#                    print(f"{samples=}")
                     if samples:
                         threading.Thread(
                             target=backfill_spinup_to_prometheus,
