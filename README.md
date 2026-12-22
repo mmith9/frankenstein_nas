@@ -8,9 +8,11 @@ ESP32 to provide interface between custom circuits and thin client.
 The frankenstein NAS is built for low power consumption, and has ability to turn unused hardware off, including all hdds, atx psu and can poweroff pcie slot aswell.
 
 Files:
-main.py - this is micropython code that goes to ESP32
+esp32_main.py - this is micropython code that goes to ESP32
 
-nas.py - this is CLI control of the nas subsystems invoked on main unit.
+nas.py - this is CLI control of the nas subsystems, relays commands to daemon.
+
+franknas_daemon.py - daemon that stays connected to esp32, handles prometheus on port 9800 and commands from nas.py on port 9801
 
 Intel's pdf about Gemini Lake SoC:
 https://www.intel.com/content/www/us/en/content-details/336560/intel-pentium-silver-and-celeron-processors-datasheet-vol-1.html
